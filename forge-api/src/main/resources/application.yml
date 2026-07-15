@@ -1,0 +1,131 @@
+spring:
+  application:
+    name: forge-api
+
+  # ─── Database ─────────────────────────────────────────────────────────────
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/forge_dev}
+    username: ${DB_USERNAME:forge}
+    password: ${DB_PASSWORD:forge}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: forge-hikari
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 5000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      connection-test-query: SELECT 1
+
+  jpa:
+    hibernate:
+      ddl-auto: validate    # Flyway manages the schema; Hibernate only validates
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: false
+        default_schema: public
+    show-sql: false
+    open-in-view: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: true
+
+  # ─── Kafka ────────────────────────────────────────────────────────────────
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      retries: 2147483647        # Effectively infinite
+      enable-idempotence: true
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      properties:
+        max.in.flight.requests.per.connection: 5
+        compression.type: lz4
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false  # Manual commit for correctness
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      group-id: forge-api         # API module doesn't consume job topics; only for admin
+
+  # ─── Redis ────────────────────────────────────────────────────────────────
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000
+      lettuce:
+        pool:
+          max-active: 20
+          max-idle: 10
+          min-idle: 2
+
+  # ─── Cache (Redis-backed for API key caching) ─────────────────────────────
+  cache:
+    type: redis
+    redis:
+      time-to-live: 60000        # 60 seconds API key cache TTL
+
+  # ─── Virtual Threads (Java 21) ────────────────────────────────────────────
+  threads:
+    virtual:
+      enabled: true
+
+# ─── Scheduling ───────────────────────────────────────────────────────────────
+scheduling:
+  enabled: true
+
+# ─── Actuator ─────────────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus, metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: true
+    kafka:
+      enabled: true
+    db:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      service: forge-api
+      environment: ${SPRING_PROFILES_ACTIVE:local}
+
+# ─── Logging ──────────────────────────────────────────────────────────────────
+logging:
+  level:
+    root: INFO
+    com.forge: DEBUG
+    org.springframework.security: WARN
+    org.hibernate.SQL: WARN
+  pattern:
+    console: >
+      %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} [%X{namespace}] [%X{requestId}] - %msg%n
+
+# ─── Forge Platform Config ────────────────────────────────────────────────────
+forge:
+  cluster-name: ${FORGE_CLUSTER_NAME:local}
+  heartbeat:
+    timeout-seconds: 90
+  outbox:
+    poll-interval-ms: 100
+    batch-size: 100
+  retry-engine:
+    poll-interval-ms: 5000
+  scheduler:
+    poll-interval-ms: 1000
